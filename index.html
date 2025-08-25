@@ -1,0 +1,523 @@
+<!doctype html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
+  <title>Flappy 3 Fases (Mobile)</title>
+  <style>
+    html, body {
+      margin: 0; height: 100%; background: #4ec0ca; overflow: hidden; touch-action: none;
+      -webkit-user-select: none; user-select: none;
+    }
+    #ui {
+      position: fixed; inset: 0; pointer-events: none; font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial;
+      color: #fff;
+    }
+    .topbar {
+      position: absolute; top: 8px; left: 8px; right: 8px; display: flex; gap: 8px; align-items: center;
+      justify-content: space-between; pointer-events: auto;
+    }
+    .btn {
+      background: rgba(0,0,0,.35); border: 2px solid rgba(255,255,255,.7); color: #fff;
+      border-radius: 12px; padding: 10px 14px; font-weight: 700; font-size: 16px;
+      backdrop-filter: blur(4px);
+    }
+    .btn:active { transform: scale(.98); }
+    .center {
+      position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 16px;
+      pointer-events: auto;
+    }
+    .card {
+      background: rgba(0,0,0,.4); border: 2px solid rgba(255,255,255,.7); border-radius: 16px; padding: 18px 16px;
+      max-width: 520px; width: min(92vw, 520px);
+      box-shadow: 0 10px 30px rgba(0,0,0,.25);
+    }
+    h1,h2,h3 { margin: .2em 0 .4em; }
+    .big { font-size: clamp(24px, 5vw, 36px); font-weight: 900; letter-spacing: .5px; }
+    .small { opacity: .9; font-size: 14px; }
+    .score {
+      position: absolute; top: 56px; left: 0; right: 0; text-align: center; font-weight: 900;
+      font-size: clamp(28px, 8vw, 44px); text-shadow: 0 2px 0 rgba(0,0,0,.25);
+    }
+    .level {
+      position: absolute; top: 8px; left: 50%; transform: translateX(-50%); font-weight: 800;
+      font-size: 14px; opacity: .9;
+    }
+    .toast {
+      position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%);
+      background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.6); border-radius: 12px; padding: 6px 10px;
+      font-size: 12px; pointer-events: none;
+    }
+    canvas { display:block; width: 100vw; height: 100vh; }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <div id="ui" aria-hidden="false">
+    <div class="topbar">
+      <button class="btn" id="btnPause">⏸️ Pausa</button>
+      <div class="level" id="levelText">Fase 1/3</div>
+      <div style="display:flex; gap:8px;">
+        <button class="btn" id="btnMessage">⚙️ Texto</button>
+        <button class="btn" id="btnRestart">🔄 Reiniciar</button>
+      </div>
+    </div>
+    <div class="score" id="scoreText">0</div>
+
+    <div class="center" id="menu">
+      <div class="card">
+        <h1 class="big">Flappy 3 Fases</h1>
+        <p>Toque em qualquer lugar ou pressione <b>Espaço</b> para pular.</p>
+        <p class="small">Complete o número de canos de cada fase para avançar. Colisões encerram a tentativa.</p>
+        <p class="small">Dica: você pode definir o texto que aparece após a Fase 1.</p>
+        <div style="margin-top:10px; display:flex; gap:10px; justify-content:center;">
+          <button class="btn" id="btnPlay">▶️ Jogar</button>
+          <button class="btn" id="btnHow">❓ Como jogar</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="center" id="how" style="display:none;">
+      <div class="card">
+        <h2 class="big">Como jogar</h2>
+        <p>Toque na tela para dar impulso. Não bata nos canos e não caia no chão.</p>
+        <ul style="text-align:left; line-height:1.4;">
+          <li>Conclua <b>X canos</b> para passar a fase.</li>
+          <li>Após a <b>Fase 1</b>, aparece um <b>texto configurável</b>.</li>
+          <li>Use o botão <b>⚙️ Texto</b> para alterar e salvar o texto.</li>
+          <li>Você também pode passar o texto pela URL: <code>?msg=Seu%20texto</code></li>
+        </ul>
+        <div style="margin-top:10px;">
+          <button class="btn" id="btnBack">⬅️ Voltar</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="center" id="overlay" style="display:none;">
+      <div class="card" id="overlayCard">
+        <!-- conteúdo dinâmico -->
+      </div>
+    </div>
+
+    <div class="toast" id="toast" style="display:none;">Toque para pular</div>
+  </div>
+
+<script>
+(() => {
+  // ======= CONFIGURAÇÕES DAS FASES =======
+  const LEVELS = [
+    { name: "Fase 1", gap: 180, speed: 2.7, pipesToWin: 10, spacing: 240 },
+    { name: "Fase 2", gap: 150, speed: 3.3, pipesToWin: 12, spacing: 220 },
+    { name: "Fase 3", gap: 130, speed: 4.0, pipesToWin: 14, spacing: 210 },
+  ];
+
+  // ======= TEXTO PERSONALIZÁVEL APÓS FASE 1 =======
+  // 1) Edite aqui:
+  let CUSTOM_MESSAGE_LEVEL1 = "Parabéns! Você concluiu a Fase 1! 🎉";
+  // 2) Ou passe via URL: ?msg=Seu%20texto
+  const urlMsg = new URLSearchParams(location.search).get("msg");
+  if (urlMsg) CUSTOM_MESSAGE_LEVEL1 = decodeURIComponent(urlMsg);
+  // 3) Ou use o botão ⚙️ Texto (salva em localStorage)
+  const saved = localStorage.getItem("flappy3_msg");
+  if (saved) CUSTOM_MESSAGE_LEVEL1 = saved;
+
+  // ======= ELEMENTOS =======
+  const canvas = document.getElementById("game");
+  const ctx = canvas.getContext("2d");
+  const ui = {
+    menu: document.getElementById("menu"),
+    how: document.getElementById("how"),
+    overlay: document.getElementById("overlay"),
+    overlayCard: document.getElementById("overlayCard"),
+    btnPlay: document.getElementById("btnPlay"),
+    btnHow: document.getElementById("btnHow"),
+    btnBack: document.getElementById("btnBack"),
+    btnPause: document.getElementById("btnPause"),
+    btnRestart: document.getElementById("btnRestart"),
+    btnMessage: document.getElementById("btnMessage"),
+    scoreText: document.getElementById("scoreText"),
+    levelText: document.getElementById("levelText"),
+    toast: document.getElementById("toast"),
+  };
+
+  // ======= RESPONSIVIDADE =======
+  let DPR = 1;
+  function resize() {
+    DPR = Math.max(1, Math.min(3, Math.floor(window.devicePixelRatio || 1)));
+    canvas.width = Math.floor(window.innerWidth * DPR);
+    canvas.height = Math.floor(window.innerHeight * DPR);
+  }
+  window.addEventListener("resize", resize, { passive:true });
+  resize();
+
+  // ======= CONTROLES =======
+  let inputPressed = false;
+  function flap() { player.vy = -player.flap; showTapHint(false); }
+  function onDown(e){
+    e.preventDefault();
+    inputPressed = true;
+    if (state === "menu") start();
+    else if (state === "playing") flap();
+    else if (state === "paused") togglePause();
+    else if (state === "levelDone" || state === "gameOver" || state === "congrats") nextFromOverlay();
+  }
+  function onUp(e){ e.preventDefault(); inputPressed = false; }
+  canvas.addEventListener("pointerdown", onDown);
+  canvas.addEventListener("pointerup", onUp);
+  // teclado (desktop opcional)
+  window.addEventListener("keydown", (e)=>{
+    if (e.code === "Space") { e.preventDefault(); onDown(e); }
+    if (e.code === "KeyP") togglePause();
+    if (e.code === "KeyR") hardReset();
+  });
+
+  // ======= ESTADO DO JOGO =======
+  let state = "menu"; // menu, playing, paused, levelDone, gameOver, congrats
+  let levelIndex = 0;
+  let score = 0; // canos ultrapassados nesta fase
+  let pipes = [];
+  let groundY = 0;
+  let lastSpawnX = 0;
+  let scrollX = 0;
+  let time = 0;
+
+  const player = {
+    x: 0, y: 0, r: 14,
+    vy: 0, g: 0.38, flap: 7.1,
+  };
+
+  function resetLevel() {
+    const L = LEVELS[levelIndex];
+    score = 0;
+    pipes = [];
+    scrollX = 0;
+    time = 0;
+    player.x = Math.floor(canvas.width * 0.25);
+    player.y = Math.floor(canvas.height * 0.45);
+    player.vy = 0;
+    groundY = canvas.height - 60 * DPR;
+    lastSpawnX = 0;
+    ui.scoreText.textContent = "0";
+    ui.levelText.textContent = `${L.name} ${levelIndex+1}/3`;
+  }
+
+  function start() {
+    hide(ui.menu); hide(ui.how); hide(ui.overlay);
+    state = "playing";
+    levelIndex = 0;
+    resetLevel();
+    showTapHint(true);
+  }
+
+  function hardReset() {
+    state = "menu";
+    show(ui.menu);
+    hide(ui.overlay); hide(ui.how);
+  }
+
+  function togglePause() {
+    if (state === "playing") state = "paused";
+    else if (state === "paused") state = "playing";
+  }
+
+  ui.btnPlay.onclick = start;
+  ui.btnHow.onclick = () => { hide(ui.menu); show(ui.how); };
+  ui.btnBack.onclick = () => { hide(ui.how); show(ui.menu); };
+  ui.btnPause.onclick = togglePause;
+  ui.btnRestart.onclick = hardReset;
+  ui.btnMessage.onclick = () => {
+    const msg = prompt("Qual texto deve aparecer após a Fase 1?", CUSTOM_MESSAGE_LEVEL1 || "");
+    if (msg !== null) {
+      CUSTOM_MESSAGE_LEVEL1 = msg.trim();
+      localStorage.setItem("flappy3_msg", CUSTOM_MESSAGE_LEVEL1);
+      toast("Texto salvo!");
+    }
+  };
+
+  function show(el){ el.style.display = ""; }
+  function hide(el){ el.style.display = "none"; }
+  let toastTimer = null;
+  function toast(t) {
+    ui.toast.textContent = t;
+    ui.toast.style.display = "";
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(()=> ui.toast.style.display = "none", 1600);
+  }
+  function showTapHint(v){ ui.toast.style.display = v ? "" : "none"; }
+
+  // ======= CANOS =======
+  function spawnPipe() {
+    const L = LEVELS[levelIndex];
+    const gap = L.gap * DPR;
+    const minTop = 40 * DPR;
+    const maxTop = groundY - gap - 80 * DPR;
+    const top = Math.floor(minTop + Math.random() * Math.max(40, maxTop - minTop));
+    const width = 64 * DPR;
+    const x = canvas.width + 20 * DPR;
+    pipes.push({ x, width, top, gap, passed:false });
+  }
+
+  function updatePipes(dt) {
+    const L = LEVELS[levelIndex];
+    const speed = L.speed * DPR * (canvas.width/430); // escala com largura
+    for (let p of pipes) p.x -= speed * dt;
+    // remover fora da tela
+    pipes = pipes.filter(p => p.x + p.width > -20 * DPR);
+    // spawn por espaçamento
+    if (pipes.length === 0 || (canvas.width - lastSpawnX) >= L.spacing * DPR) {
+      spawnPipe();
+      lastSpawnX = canvas.width;
+    }
+  }
+
+  // ======= COLISÃO =======
+  function circleRectCollision(cx, cy, cr, rx, ry, rw, rh){
+    const nx = Math.max(rx, Math.min(cx, rx+rw));
+    const ny = Math.max(ry, Math.min(cy, ry+rh));
+    const dx = cx - nx, dy = cy - ny;
+    return (dx*dx + dy*dy) <= cr*cr;
+  }
+
+  // ======= DESENHO =======
+  function drawBackground() {
+    // céu
+    ctx.fillStyle = "#4ec0ca";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    // nuvens simples
+    ctx.globalAlpha = 0.3;
+    drawCloud(canvas.width*0.15, canvas.height*0.18, 40*DPR);
+    drawCloud(canvas.width*0.55, canvas.height*0.13, 50*DPR);
+    drawCloud(canvas.width*0.78, canvas.height*0.26, 36*DPR);
+    ctx.globalAlpha = 1.0;
+    // chão
+    ctx.fillStyle = "#ded895";
+    ctx.fillRect(0, groundY, canvas.width, canvas.height - groundY);
+    // grama
+    for (let x=0; x<canvas.width; x+= 24*DPR) {
+      ctx.fillStyle = (x/ (24*DPR) % 2 === 0) ? "#65c368" : "#5ab05d";
+      ctx.fillRect(x, groundY-8*DPR, 24*DPR, 8*DPR);
+    }
+  }
+  function drawCloud(x,y,r){
+    ctx.beginPath();
+    ctx.fillStyle = "#fff";
+    ctx.arc(x,y,r,0,Math.PI*2);
+    ctx.arc(x+r*0.9,y+5,r*0.8,0,Math.PI*2);
+    ctx.arc(x-r*0.9,y+6,r*0.7,0,Math.PI*2);
+    ctx.fill();
+  }
+
+  function drawPlayer() {
+    // corpo
+    ctx.save();
+    ctx.translate(player.x, player.y);
+    const tilt = Math.max(-0.4, Math.min(0.6, player.vy/10));
+    ctx.rotate(tilt);
+    // asa
+    ctx.fillStyle = "#ffd166";
+    ctx.beginPath();
+    ctx.ellipse(-8*DPR, 0, 10*DPR, 6*DPR, 0, 0, Math.PI*2);
+    ctx.fill();
+    // corpo
+    ctx.fillStyle = "#fca311";
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 16*DPR, 12*DPR, 0, 0, Math.PI*2);
+    ctx.fill();
+    // barriga
+    ctx.fillStyle = "#ffe8bb";
+    ctx.beginPath();
+    ctx.ellipse(2*DPR, 2*DPR, 10*DPR, 8*DPR, 0, 0, Math.PI*2);
+    ctx.fill();
+    // olho
+    ctx.fillStyle = "#fff";
+    ctx.beginPath();
+    ctx.arc(6*DPR, -4*DPR, 4*DPR, 0, Math.PI*2);
+    ctx.fill();
+    ctx.fillStyle = "#000";
+    ctx.beginPath();
+    ctx.arc(7*DPR, -4*DPR, 1.6*DPR, 0, Math.PI*2);
+    ctx.fill();
+    // bico
+    ctx.fillStyle = "#ff9f1c";
+    ctx.beginPath();
+    ctx.moveTo(14*DPR, 0);
+    ctx.lineTo(24*DPR, 3*DPR);
+    ctx.lineTo(14*DPR, 6*DPR);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawPipes() {
+    for (let p of pipes) {
+      // cano de cima
+      ctx.fillStyle = "#3cb44b";
+      ctx.fillRect(p.x, 0, p.width, p.top);
+      // aba
+      ctx.fillStyle = "#2e8e39";
+      ctx.fillRect(p.x-3*DPR, p.top-12*DPR, p.width+6*DPR, 12*DPR);
+
+      // cano de baixo
+      const bottomY = p.top + p.gap;
+      ctx.fillStyle = "#3cb44b";
+      ctx.fillRect(p.x, bottomY, p.width, groundY - bottomY);
+      ctx.fillStyle = "#2e8e39";
+      ctx.fillRect(p.x-3*DPR, bottomY, p.width+6*DPR, 12*DPR);
+    }
+  }
+
+  function drawHUD() {
+    ui.scoreText.textContent = String(score);
+  }
+
+  // ======= LÓGICA POR FRAME =======
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(40, now - last) / 16.67; // normaliza ~60fps
+    last = now;
+
+    if (state === "playing") update(dt);
+    render();
+
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  function update(dt) {
+    time += dt;
+    updatePipes(dt);
+
+    // gravidade + movimento
+    player.vy += player.g * dt;
+    player.y += player.vy * dt;
+
+    // chão/teto
+    if (player.y + player.r >= groundY) {
+      player.y = groundY - player.r;
+      return lose();
+    }
+    if (player.y - player.r <= 0) {
+      player.y = player.r;
+      player.vy = 0;
+    }
+
+    // colisão canos e contagem de ponto
+    for (let p of pipes) {
+      // topos e baixo
+      const collideTop = circleRectCollision(player.x, player.y, player.r, p.x, 0, p.width, p.top);
+      const bottomY = p.top + p.gap;
+      const collideBottom = circleRectCollision(player.x, player.y, player.r, p.x, bottomY, p.width, groundY - bottomY);
+      if (collideTop || collideBottom) return lose();
+
+      // passou
+      if (!p.passed && (p.x + p.width) < player.x) {
+        p.passed = true;
+        score++;
+        drawHUD();
+        checkWin();
+      }
+    }
+  }
+
+  function lose() {
+    state = "gameOver";
+    showOverlay(`
+      <h2 class="big">💥 Fim de jogo</h2>
+      <p>Você passou por <b>${score}</b> canos na ${LEVELS[levelIndex].name}.</p>
+      <div style="display:flex; gap:10px; justify-content:center; margin-top:8px;">
+        <button class="btn" id="ovRetry">Tentar de novo</button>
+        <button class="btn" id="ovMenu">Menu</button>
+      </div>
+    `, () => {
+      document.getElementById("ovRetry").onclick = () => { hide(ui.overlay); state="playing"; resetLevel(); };
+      document.getElementById("ovMenu").onclick = () => { hide(ui.overlay); hardReset(); };
+    });
+  }
+
+  function checkWin() {
+    const need = LEVELS[levelIndex].pipesToWin;
+    if (score >= need) {
+      if (levelIndex === 0) {
+        // mensagem custom após Fase 1
+        state = "levelDone";
+        showOverlay(`
+          <h2 class="big">🎉 Fase 1 concluída!</h2>
+          <p style="margin:.6em 0 1em; font-size:18px;"><b>${escapeHTML(CUSTOM_MESSAGE_LEVEL1 || "")}</b></p>
+          <p class="small">Pronto para a próxima?</p>
+          <div style="display:flex; gap:10px; justify-content:center; margin-top:8px;">
+            <button class="btn" id="ovNext">➡️ Fase 2</button>
+            <button class="btn" id="ovMenu">Menu</button>
+          </div>
+        `, () => {
+          document.getElementById("ovNext").onclick = () => { hide(ui.overlay); levelIndex=1; state="playing"; resetLevel(); };
+          document.getElementById("ovMenu").onclick = () => { hide(ui.overlay); hardReset(); };
+        });
+      } else if (levelIndex === 1) {
+        state = "levelDone";
+        showOverlay(`
+          <h2 class="big">🚀 Fase 2 concluída!</h2>
+          <p>Última etapa chegando. Boa sorte!</p>
+          <div style="display:flex; gap:10px; justify-content:center; margin-top:8px;">
+            <button class="btn" id="ovNext">➡️ Fase 3</button>
+            <button class="btn" id="ovMenu">Menu</button>
+          </div>
+        `, () => {
+          document.getElementById("ovNext").onclick = () => { hide(ui.overlay); levelIndex=2; state="playing"; resetLevel(); };
+          document.getElementById("ovMenu").onclick = () => { hide(ui.overlay); hardReset(); };
+        });
+      } else {
+        state = "congrats";
+        showOverlay(`
+          <h2 class="big">🏆 Você venceu!</h2>
+          <p>Parabéns! Completou as 3 fases.</p>
+          <div style="display:flex; gap:10px; justify-content:center; margin-top:8px;">
+            <button class="btn" id="ovAgain">Jogar de novo</button>
+            <button class="btn" id="ovMenu">Menu</button>
+          </div>
+        `, () => {
+          document.getElementById("ovAgain").onclick = () => { hide(ui.overlay); start(); };
+          document.getElementById("ovMenu").onclick = () => { hide(ui.overlay); hardReset(); };
+        });
+      }
+    }
+  }
+
+  function nextFromOverlay() {
+    if (state === "levelDone" && levelIndex < 2) {
+      hide(ui.overlay);
+      levelIndex++;
+      state = "playing";
+      resetLevel();
+    } else if (state === "gameOver") {
+      hide(ui.overlay);
+      resetLevel();
+      state="playing";
+    } else if (state === "congrats") {
+      hide(ui.overlay);
+      start();
+    }
+  }
+
+  function showOverlay(innerHTML, afterMount) {
+    ui.overlayCard.innerHTML = innerHTML;
+    show(ui.overlay);
+    if (afterMount) afterMount();
+  }
+
+  function render() {
+    drawBackground();
+    drawPipes();
+    drawPlayer();
+  }
+
+  // util
+  function escapeHTML(s){
+    return String(s).replace(/[&<>"']/g, m => ({
+      '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'
+    }[m]));
+  }
+})();
+</script>
+</body>
+</html>
